@@ -7,11 +7,12 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "start": "node agent.ts",
+    "start": "node --env-file-if-exists=.env agent.ts",
     "type-check": "tsc"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.20.0"
+    "@anthropic-ai/sdk": "^1.20.0",
+    "@google/genai": "^3.9.0"
   },
   "devDependencies": {
     "@types/node": "22",
