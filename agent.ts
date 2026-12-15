@@ -10,7 +10,11 @@ import {
 const ai = new GoogleGenAI()
 
 const tickets: Record<string, string> = {
-  'RENT-101': '租 5 天再延 3 天，應補 1760，系統卻算成 2400。',
+  'RENT-101': '訂單 BK-501 延 3 天，應補 1760，系統卻算成 2400。',
+}
+
+const bookings: Record<string, string> = {
+  'BK-501': '原租期 5 天，已付 4000。',
 }
 
 const functionDeclarations: FunctionDeclaration[] = [
@@ -24,6 +28,15 @@ const functionDeclarations: FunctionDeclaration[] = [
     },
   },
   {
+    name: 'get_booking',
+    description: '用訂單編號讀取原租期天數與已付金額',
+    parameters: {
+      type: Type.OBJECT,
+      properties: { id: { type: Type.STRING, description: '例如 BK-501' } },
+      required: ['id'],
+    },
+  },
+  {
     name: 'get_pricing_rule',
     description: '讀取目前的租金計價規則',
   },
@@ -33,6 +46,10 @@ function runTool(name: string, input: unknown): string {
   if (name === 'get_ticket') {
     const { id } = input as { id: string }
     return tickets[id] ?? `找不到工單 ${id}`
+  }
+  if (name === 'get_booking') {
+    const { id } = input as { id: string }
+    return bookings[id] ?? `找不到訂單 ${id}`
   }
   if (name === 'get_pricing_rule') return '每天 800，滿 7 天整筆打 9 折。'
   return `沒有這個工具：${name}`
