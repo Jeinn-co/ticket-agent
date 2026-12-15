@@ -38,18 +38,37 @@ function runTool(name: string, input: unknown): string {
   return `沒有這個工具：${name}`
 }
 
+function logContents(tag: string, items: Content[]) {
+  const view = items.map((c) => ({
+    role: c.role,
+    parts: c.parts?.map((p) => {
+      const copy: Record<string, unknown> = { ...p }
+      if (typeof p.thoughtSignature === 'string') {
+        copy.thoughtSignature = `<${p.thoughtSignature.length} chars>`
+      }
+      return copy
+    }),
+  }))
+  console.log(`\n--- [${tag}] contents (${items.length}) ---`)
+  console.dir(view, { depth: 5 })
+}
+
 const contents: Content[] = [
   {
     role: 'user',
     parts: [{ text: '看 RENT-101，說明費用為什麼算錯，列出正確算式。' }],
   },
 ]
+logContents('初始', contents)
 
 for (let step = 1; step <= 8; step++) {
   const stream = await ai.models.generateContentStream({
     model: 'gemini-3.8-flash',
     contents,
-    config: { tools: [{ functionDeclarations }] },
+    config: {
+      tools: [{ functionDeclarations }],
+      thinkingConfig: { thinkingBudget: 0 },
+    },
   })
 
   const modelParts: Part[] = []
@@ -64,6 +83,7 @@ for (let step = 1; step <= 8; step++) {
   }
 
   contents.push({ role: 'model', parts: modelParts })
+  logContents(`第 ${step} 步 model 回應後`, contents)
 
   if (calls.length === 0) {
     console.log('\n結束')
@@ -83,5 +103,6 @@ for (let step = 1; step <= 8; step++) {
   })
 
   contents.push({ role: 'user', parts: results })
+  logContents(`第 ${step} 步 tool 結果塞回後`, contents)
   if (step === 8) console.log('到 8 步上限，還沒做完')
 }
