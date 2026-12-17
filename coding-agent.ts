@@ -3,6 +3,7 @@ import path from 'node:path'
 import readline from 'node:readline/promises'
 import { GoogleGenAI, type Content, type FunctionCall, type Part } from '@google/genai'
 import { ALL_TOOLS, codingTools, execute, type AskHuman } from './tools.ts'
+import { createModelFallback } from './models.ts'
 
 export type Ticket = {
   id: string
@@ -98,7 +99,7 @@ export async function run(
   }
 
   const ai = new GoogleGenAI()
-  const model = process.env.GEMINI_MODEL ?? 'gemini-3.1-flash-lite'
+  const withModel = createModelFallback()
   const allowed = opts.allowed ?? ALL_TOOLS
   const ask = opts.ask ?? askHuman
   const functionDeclarations = codingTools.filter((t) => allowed.has(t.name ?? ''))
@@ -110,14 +111,16 @@ export async function run(
 
     state.step += 1
     const started = Date.now()
-    const response = await ai.models.generateContent({
-      model,
-      contents: state.contents,
-      config: {
-        systemInstruction: SYSTEM,
-        tools: [{ functionDeclarations }],
-      },
-    })
+    const { model, result: response } = await withModel((model) =>
+      ai.models.generateContent({
+        model,
+        contents: state.contents,
+        config: {
+          systemInstruction: SYSTEM,
+          tools: [{ functionDeclarations }],
+        },
+      }),
+    )
     const ms = Date.now() - started
 
     const modelParts = response.candidates?.[0]?.content?.parts ?? []

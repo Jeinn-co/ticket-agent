@@ -6,8 +6,10 @@ import {
   type FunctionDeclaration,
   type Part,
 } from '@google/genai'
+import { createModelFallback } from './models.ts'
 
 const ai = new GoogleGenAI()
+const withModel = createModelFallback()
 
 const tickets: Record<string, string> = {
   'RENT-101': '訂單 BK-501 延 3 天，應補 1760，系統卻算成 2400。',
@@ -79,13 +81,15 @@ const contents: Content[] = [
 logContents('初始', contents)
 
 for (let step = 1; step <= 8; step++) {
-  const stream = await ai.models.generateContentStream({
-    model: process.env.GEMINI_MODEL ?? 'gemini-3.1-flash-lite',
-    contents,
-    config: {
-      tools: [{ functionDeclarations }],
-    },
-  })
+  const { result: stream } = await withModel((model) =>
+    ai.models.generateContentStream({
+      model,
+      contents,
+      config: {
+        tools: [{ functionDeclarations }],
+      },
+    }),
+  )
 
   const modelParts: Part[] = []
   const calls: FunctionCall[] = []
