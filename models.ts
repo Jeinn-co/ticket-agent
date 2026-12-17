@@ -1,8 +1,7 @@
 import { ApiError } from '@google/genai'
 
-// 依序嘗試；前一個回 503 就降到下一個。
+// 由新到舊依序嘗試；前一個回 503 就換下一個。
 export const GEMINI_MODELS = [
-  'gemini-3.6-flash',
   'gemini-3.5-flash-lite',
   'gemini-3.1-flash-lite',
   'gemini-3-flash-preview',
