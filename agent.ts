@@ -80,7 +80,7 @@ logContents('初始', contents)
 
 for (let step = 1; step <= 8; step++) {
   const stream = await ai.models.generateContentStream({
-    model: process.env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite',
+    model: process.env.GEMINI_MODEL ?? 'gemini-3.1-flash-lite',
     contents,
     config: {
       tools: [{ functionDeclarations }],

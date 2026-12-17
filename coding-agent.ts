@@ -98,7 +98,7 @@ export async function run(
   }
 
   const ai = new GoogleGenAI()
-  const model = process.env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite'
+  const model = process.env.GEMINI_MODEL ?? 'gemini-3.1-flash-lite'
   const allowed = opts.allowed ?? ALL_TOOLS
   const ask = opts.ask ?? askHuman
   const functionDeclarations = codingTools.filter((t) => allowed.has(t.name ?? ''))
