@@ -1,5 +1,6 @@
 export const MODEL_CONFIG = {
   provider: 'google',
+  stream: false,
   reasoning: 'low',
   maxRetries: 0,
   fallbackStatusCodes: [503],

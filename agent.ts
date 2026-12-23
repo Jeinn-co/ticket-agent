@@ -1,4 +1,4 @@
-import { streamText, tool, type ModelMessage } from 'ai'
+import { generateText, streamText, tool, type ModelMessage } from 'ai'
 import { z } from 'zod'
 import { MODEL_CONFIG } from './models.config.ts'
 import { createModelFallback } from './models.ts'
@@ -47,14 +47,24 @@ const messages: ModelMessage[] = [
 
 for (let step = 1; step <= 8; step++) {
   const { result } = await withModel(async (model) => {
-    // streamText 不會丟出 API 錯誤，只交給 onError；要自己丟出來 withModel 才能降級。
-    let failure: unknown
-    const stream = streamText({
+    const options = {
       model,
       tools,
       messages,
       reasoning: MODEL_CONFIG.reasoning,
       maxRetries: MODEL_CONFIG.maxRetries,
+    }
+
+    if (!MODEL_CONFIG.stream) {
+      const result = await generateText(options)
+      process.stdout.write(result.text)
+      return { toolCalls: result.toolCalls, responseMessages: result.responseMessages }
+    }
+
+    // streamText 透過 onError 回報 API 錯誤，交回 withModel 才能降級。
+    let failure: unknown
+    const stream = streamText({
+      ...options,
       onError: ({ error }) => {
         failure = error
       },
