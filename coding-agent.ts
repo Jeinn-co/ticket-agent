@@ -81,9 +81,9 @@ export function saveState(statePath: string, state: RunState): void {
   fs.renameSync(tmpPath, statePath)
 }
 
-export function appendTrace(entry: TraceEntry): void {
-  fs.mkdirSync(RUNS_DIR, { recursive: true })
-  const tracePath = path.join(RUNS_DIR, 'trace.jsonl')
+export function appendTrace(entry: TraceEntry, runsDir = RUNS_DIR): void {
+  fs.mkdirSync(runsDir, { recursive: true })
+  const tracePath = path.join(runsDir, 'trace.jsonl')
   fs.appendFileSync(tracePath, `${JSON.stringify(entry)}\n`, 'utf8')
 }
 
@@ -100,9 +100,11 @@ export async function askHuman(name: string, args: Record<string, unknown>, sign
 
 export async function run(
   ticket: Ticket,
-  opts: { ask?: AskHuman; allowed?: ReadonlySet<string>; note?: string; runId?: string } = {},
+  opts: { ask?: AskHuman; allowed?: ReadonlySet<string>; note?: string; runId?: string; root?: string } = {},
 ): Promise<RunState> {
-  const statePath = path.join(RUNS_DIR, `${opts.runId ?? ticket.id}.json`)
+  const root = opts.root ?? ROOT
+  const runsDir = path.join(root, 'runs')
+  const statePath = path.join(runsDir, `${opts.runId ?? ticket.id}.json`)
   const state = loadState(statePath, ticket, opts.note ?? '')
   if (state.status !== 'running') return state
 
@@ -165,7 +167,7 @@ export async function run(
       outputTokens,
       usd,
       ms,
-    })
+    }, runsDir)
 
     if (calls.length === 0) {
       if (response.finishReason === 'stop') return finish('done', response.text)
@@ -181,7 +183,7 @@ export async function run(
     for (const call of validCalls) {
       if (Date.now() >= deadline) return finish('stopped', '碰到時間上限')
       state.toolCalls += 1
-      const res = await execute(call, { ticketId: ticket.id, allowed, ask })
+      const res = await execute(call, { ticketId: ticket.id, allowed, ask, root })
       const firstLine = res.output.split('\n')[0] || '(空)'
       console.log(`  [${state.step}] ${call.toolName} → ${firstLine}`)
       if (call.toolName === 'run_tests' && (res.isError || res.output.startsWith('FAIL'))) {

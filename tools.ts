@@ -5,8 +5,6 @@ import { tool } from 'ai'
 import { z } from 'zod'
 
 const ROOT = import.meta.dirname
-const REPO_DIR = path.resolve(ROOT, 'repo')
-const OUTBOX_DIR = path.resolve(ROOT, 'outbox')
 const EDITABLE = new Set(['pricing.ts'])
 
 export type ToolName = 'read_file' | 'edit_file' | 'run_tests' | 'open_pr'
@@ -45,28 +43,28 @@ export const codingTools = {
   }),
 }
 
-function repoFile(name: string): string {
-  const filePath = path.resolve(REPO_DIR, name)
-  const rel = path.relative(REPO_DIR, filePath)
+function repoFile(repoDir: string, name: string): string {
+  const filePath = path.resolve(repoDir, name)
+  const rel = path.relative(repoDir, filePath)
   const insideRepo = rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)
   if (!insideRepo || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
-    const files = fs.existsSync(REPO_DIR)
-      ? fs.readdirSync(REPO_DIR).filter((f) => f.endsWith('.ts')).sort()
+    const files = fs.existsSync(repoDir)
+      ? fs.readdirSync(repoDir).filter((f) => f.endsWith('.ts')).sort()
       : []
     throw new Error(`找不到 ${name}。可用的檔案：${files.join(', ')}`)
   }
   return filePath
 }
 
-function readFile(filePath: string): string {
-  return fs.readFileSync(repoFile(filePath), 'utf8')
+function readFile(repoDir: string, filePath: string): string {
+  return fs.readFileSync(repoFile(repoDir, filePath), 'utf8')
 }
 
-function editFile(filePath: string, oldStr: string, newStr: string): string {
+function editFile(repoDir: string, filePath: string, oldStr: string, newStr: string): string {
   if (!EDITABLE.has(filePath)) {
     throw new Error(`不能改 ${filePath}。可以改的檔案：${[...EDITABLE].join(', ')}`)
   }
-  const target = repoFile(filePath)
+  const target = repoFile(repoDir, filePath)
   const text = fs.readFileSync(target, 'utf8')
   const count = oldStr === '' ? 0 : text.split(oldStr).length - 1
   if (count !== 1) {
@@ -76,9 +74,9 @@ function editFile(filePath: string, oldStr: string, newStr: string): string {
   return `已修改 ${filePath}`
 }
 
-export function runTestsRaw(): { passed: boolean; output: string } {
+export function runTestsRaw(repoDir = path.join(ROOT, 'repo')): { passed: boolean; output: string } {
   const done = spawnSync(process.execPath, ['--test'], {
-    cwd: REPO_DIR,
+    cwd: repoDir,
     encoding: 'utf8',
     timeout: 30_000,
   })
@@ -87,14 +85,14 @@ export function runTestsRaw(): { passed: boolean; output: string } {
   return { passed: done.status === 0, output }
 }
 
-function runTests(): string {
-  const { passed, output } = runTestsRaw()
+function runTests(repoDir: string): string {
+  const { passed, output } = runTestsRaw(repoDir)
   return (passed ? 'PASS\n' : 'FAIL\n') + output
 }
 
-function openPr(ticketId: string, title: string, body: string): string {
-  fs.mkdirSync(OUTBOX_DIR, { recursive: true })
-  const prPath = path.join(OUTBOX_DIR, `${ticketId}.json`)
+function openPr(outboxDir: string, ticketId: string, title: string, body: string): string {
+  fs.mkdirSync(outboxDir, { recursive: true })
+  const prPath = path.join(outboxDir, `${ticketId}.json`)
   try {
     fs.writeFileSync(prPath, JSON.stringify({ title, body }, null, 2), {
       encoding: 'utf8',
@@ -123,7 +121,7 @@ export type ExecuteResult = {
 
 export async function execute(
   call: { toolName: string; input: unknown },
-  opts: { ticketId: string; allowed?: ReadonlySet<string>; ask?: AskHuman },
+  opts: { ticketId: string; root?: string; allowed?: ReadonlySet<string>; ask?: AskHuman },
 ): Promise<ExecuteResult> {
   const name = call.toolName
   const allowed = opts.allowed ?? ALL_TOOLS
@@ -132,18 +130,20 @@ export async function execute(
     return { output: msg, isError: true }
   }
 
+  const root = opts.root ?? ROOT
+  const repoDir = path.join(root, 'repo')
   const args = (call.input ?? {}) as Record<string, unknown>
 
   try {
     let output: string
     if (name === 'read_file') {
-      output = readFile(strArg(args, 'path'))
+      output = readFile(repoDir, strArg(args, 'path'))
     } else if (name === 'edit_file') {
-      output = editFile(strArg(args, 'path'), strArg(args, 'old'), strArg(args, 'new'))
+      output = editFile(repoDir, strArg(args, 'path'), strArg(args, 'old'), strArg(args, 'new'))
     } else if (name === 'run_tests') {
-      output = runTests()
+      output = runTests(repoDir)
     } else if (name === 'open_pr') {
-      if (!runTestsRaw().passed) {
+      if (!runTestsRaw(repoDir).passed) {
         const msg = '測試沒過，不能開 PR。先修到 run_tests 回 PASS'
         return { output: msg, isError: true }
       }
@@ -154,7 +154,7 @@ export async function execute(
         const msg = '人拒絕了這次操作。不要重試，回報目前狀態後結束'
         return { output: msg, isError: true, stopped: true }
       }
-      output = openPr(opts.ticketId, strArg(args, 'title'), strArg(args, 'body'))
+      output = openPr(path.join(root, 'outbox'), opts.ticketId, strArg(args, 'title'), strArg(args, 'body'))
     } else {
       const msg = `沒有這個工具：${name}`
       return { output: msg, isError: true }
