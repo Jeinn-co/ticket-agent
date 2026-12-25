@@ -118,6 +118,7 @@ function strArg(args: Record<string, unknown>, key: string): string {
 export type ExecuteResult = {
   output: string
   isError: boolean
+  stopped?: boolean
 }
 
 export async function execute(
@@ -146,9 +147,12 @@ export async function execute(
         const msg = '測試沒過，不能開 PR。先修到 run_tests 回 PASS'
         return { output: msg, isError: true }
       }
-      if (opts.ask && !(await opts.ask(name, args))) {
+      if (!opts.ask) {
+        return { output: '缺少人工核准，不能開 PR', isError: true, stopped: true }
+      }
+      if (!(await opts.ask(name, args))) {
         const msg = '人拒絕了這次操作。不要重試，回報目前狀態後結束'
-        return { output: msg, isError: true }
+        return { output: msg, isError: true, stopped: true }
       }
       output = openPr(opts.ticketId, strArg(args, 'title'), strArg(args, 'body'))
     } else {
