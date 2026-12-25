@@ -2,7 +2,7 @@ export const MODEL_CONFIG = {
   provider: 'google',
   stream: false,
   reasoning: 'low',
-  maxRetries: 0,
+  maxRetries: 5,
   fallbackStatusCodes: [503],
 
   models: {
