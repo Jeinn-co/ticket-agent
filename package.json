@@ -17,6 +17,7 @@
     "@ai-sdk/google": "^4.0.149",
     "@ai-sdk/openai": "^4.0.144",
     "@modelcontextprotocol/sdk": "^1.32.3",
+    "@qdrant/js-client-rest": "^1.21.0",
     "ai": "^7.1.20",
     "zod": "^4.6.7"
   },

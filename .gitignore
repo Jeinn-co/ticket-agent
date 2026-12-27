@@ -7,3 +7,4 @@ wip/
 repo/
 runs/
 outbox/
+qdrant_storage/
