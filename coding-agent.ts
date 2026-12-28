@@ -138,9 +138,10 @@ export async function run(
         messages: state.messages,
         tools,
         reasoning: MODEL_CONFIG.reasoning,
-        maxRetries: MODEL_CONFIG.maxRetries,
+        maxRetries: 0,
         abortSignal: signal,
       }),
+      signal,
     ).catch((error: unknown) => {
       if (signal.aborted) return undefined
       throw error

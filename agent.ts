@@ -52,7 +52,7 @@ for (let step = 1; step <= 8; step++) {
       tools,
       messages,
       reasoning: MODEL_CONFIG.reasoning,
-      maxRetries: MODEL_CONFIG.maxRetries,
+      maxRetries: 0,
     }
 
     if (!MODEL_CONFIG.stream) {

@@ -1,16 +1,13 @@
-import { google } from '@ai-sdk/google'
 import { QdrantClient } from '@qdrant/js-client-rest'
 import { generateText } from 'ai'
-import { MODEL_CONFIG } from './models.config.ts'
+import { createModelFallback } from './models.ts'
 import {
+  type ChunkPayload,
   DEFAULT_SCORE_THRESHOLD,
   embed,
   LIVE_ALIAS,
   QDRANT_URL,
-  type ChunkPayload,
 } from './rag-lib.ts'
-
-const CHAT_MODEL = MODEL_CONFIG.models.google[0]
 
 // 解析參數：node --env-file-if-exists=.env rag-ask.ts "問題" [--source shipping.md]
 const args = process.argv.slice(2)
@@ -62,12 +59,15 @@ const hits = points.map((p) => {
 console.log('命中段落：', hits)
 
 const context = hits.map((h) => `${h.citation}\n${h.text}`).join('\n\n')
-const { text } = await generateText({
-  model: google(CHAT_MODEL),
-  maxRetries: MODEL_CONFIG.maxRetries,
-  system:
-    '只能根據提供的資料回答，並在答案句尾標註出處（例如 [shipping.md > 離島配送]）。資料沒有就說「資料中沒有」。',
-  prompt: `資料：\n${context}\n\n問題：${question}`,
-})
+const withModel = createModelFallback()
+const { result } = await withModel((model) =>
+  generateText({
+    model,
+    maxRetries: 0,
+    system:
+      '只能根據提供的資料回答，並在答案句尾標註出處（例如 [shipping.md > 離島配送]）。資料沒有就說「資料中沒有」。',
+    prompt: `資料：\n${context}\n\n問題：${question}`,
+  }),
+)
 
-console.log('\n回答：', text)
+console.log('\n回答：', result.text)
