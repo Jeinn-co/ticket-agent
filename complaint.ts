@@ -34,16 +34,65 @@ const instructions = [
   '資料完整才選 ticket，按客人的訴求分類。只照抄客人提供的訂單編號，不可猜測。',
 ].join('\n')
 
-// 4. 把規則、客訴原話和回答格式一起送給模型。
-const { result } = await withModel((model) =>
-  generateText({
-    model,
-    instructions,
-    prompt: complaint,
-    output: Output.object({ schema }),
-    maxRetries: 0,
-  }),
-)
+async function classify(complaint: string) {
+  // A. 多筆不同訂單直接轉人工，不呼叫模型。同一編號說兩次仍算一筆。
+  const orderIds = new Set(complaint.match(/\bORD-\d+\b/g) ?? [])
+  if (orderIds.size > 1) {
+    return {
+      action: 'handoff' as const,
+      reason: '原文出現多筆訂單，請人工確認',
+    }
+  }
 
-// 5. 讀取並印出通過格式檢查的結果。
-console.log(result.output)
+  // 4. 把規則、客訴原話和回答格式一起送給模型。
+  // B. 加上思考強度和 15 秒期限。比較思考強度時，把 low 改成 high。
+  const { result, model: modelId } = await withModel((model) =>
+    generateText({
+      model,
+      instructions,
+      prompt: complaint,
+      output: Output.object({ schema }),
+      reasoning: 'low',
+      maxRetries: 0,
+      timeout: 15000,
+    }),
+  )
+
+  // C. 沒有正常結束（例如被截斷）就不採用。
+  if (result.finishReason !== 'stop') {
+    throw new Error(`產生結果未正常結束：${result.finishReason}`)
+  }
+
+  // 5. 讀取通過格式檢查的結果。
+  const decision = result.output
+  console.log(modelId, result.usage)
+
+  // D. 草稿的訂單編號必須出現在原文，擋下模型編造的編號。
+  if (decision.action === 'ticket' && !orderIds.has(decision.orderId)) {
+    throw new Error('訂單編號無法從客訴原文核對')
+  }
+  return decision
+}
+
+// E. 按 action 決定程式的下一步。出錯時不採用任何草稿。
+try {
+  const decision = await classify(complaint)
+  switch (decision.action) {
+    case 'clarify':
+      console.log('補問', decision.questionToUser)
+      break
+    case 'handoff':
+      console.log('轉人工', decision.reason)
+      break
+    case 'ticket':
+      console.log(
+        '待審草稿',
+        decision.orderId,
+        decision.category,
+        decision.summary,
+      )
+      break
+  }
+} catch (error) {
+  console.error('暫停處理，保留原文供人工檢查', error)
+}
