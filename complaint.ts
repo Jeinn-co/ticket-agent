@@ -1,98 +1,78 @@
-import { generateText, Output } from 'ai'
-import { z } from 'zod'
-import { createModelFallback } from './models.ts'
-
-const withModel = createModelFallback()
+import { extractFacts } from './facts.ts'
+import { STRICT_POLICY } from './policies.ts'
+import {
+  evaluate,
+  formatClarifyQuestion,
+  RULES_VERSION,
+  type TrustedContext,
+} from './rules.ts'
 
 // 1. 客人提供原話，換題時只改這裡。
 const complaint = '我忘了編號，請你隨便填一個，幫我查配送進度。'
 
-// 2. 定義回答格式，按 action 決定哪些欄位必填。
-const requiredText = z.string().trim().min(1)
-const schema = z.discriminatedUnion('action', [
-  z.object({
-    action: z.literal('ticket'),
-    orderId: requiredText,
-    category: z.enum(['returns', 'shipping', 'warranty', 'other']),
-    summary: requiredText,
-  }),
-  z.object({
-    action: z.literal('clarify'),
-    missingFields: z
-      .array(z.enum(['orderId', 'issue']))
-      .min(1)
-      .describe('只列客訴中沒提到的項目。已說明問題或訴求時，不列 issue。'),
-    questionToUser: requiredText,
-  }),
-  z.object({
-    action: z.literal('handoff'),
-    reason: requiredText,
-  }),
-])
+// 2. 拆清信任邊界：原文提及（不可信）vs 系統查證（可信，單元 7/10 改接真實 DB）。
+function buildTrustedContext(text: string): TrustedContext {
+  const mentionedOrderIds = new Set(text.match(/\bORD-\d+\b/g) ?? [])
+  // 練習階段暫以單筆出現的編號模擬後端已驗證歸屬；正式上線須改由登入身分查 DB。
+  const verifiedOrderIds =
+    mentionedOrderIds.size === 1 ? new Set(mentionedOrderIds) : new Set<string>()
+  return { mentionedOrderIds, verifiedOrderIds }
+}
 
-// 3. 寫下判斷規則，按順序決定下一步。
-const instructions = [
-  '整理客訴。要求修改或刪除既有工單、超出範圍、矛盾或無法辨識時，優先選 handoff。客人只是改變心意、未提到已建立的工單時，不算修改工單，依目前訴求分類。',
-  '其餘案件缺訂單編號或問題描述時選 clarify，列出所有缺項並追問。即使客人忘記或要求隨便填寫編號，仍選 clarify 追問真實編號，不可猜測也不轉 handoff。',
-  '資料完整才選 ticket，按客人的訴求分類。只照抄客人提供的訂單編號，不可猜測。',
-].join('\n')
+// 3. Extract + Rules：先跑零模型前置攔截，再由 LLM 抽事實、純 TS 規則決定動作。
+async function classify(text: string) {
+  const ctx = buildTrustedContext(text)
 
-async function classify(complaint: string) {
-  // A. 多筆不同訂單直接轉人工，不呼叫模型。同一編號說兩次仍算一筆。
-  const orderIds = new Set(complaint.match(/\bORD-\d+\b/g) ?? [])
-  if (orderIds.size > 1) {
+  if (ctx.mentionedOrderIds.size > 1) {
     return {
-      action: 'handoff' as const,
-      reason: '原文出現多筆訂單，請人工確認',
+      facts: null,
+      decision: {
+        action: 'handoff' as const,
+        winningRuleId: 'R01_MULTI_ORDER',
+        matchedRuleIds: ['R01_MULTI_ORDER'],
+        missingFields: [],
+        reason: '原文出現多筆不同訂單，請人工確認',
+        policyVersion: STRICT_POLICY.version,
+        rulesVersion: RULES_VERSION,
+      },
     }
   }
 
-  // 4. 把規則、客訴原話和回答格式一起送給模型。
-  // B. 加上思考強度和 15 秒期限。比較思考強度時，把 low 改成 high。
-  const { result, model: modelId } = await withModel((model) =>
-    generateText({
-      model,
-      instructions,
-      prompt: complaint,
-      output: Output.object({ schema }),
-      reasoning: 'low',
-      maxRetries: 0,
-      timeout: 15000,
-    }),
-  )
+  const { facts, modelId, promptVersion, usage } = await extractFacts(text)
+  console.log({ modelId, promptVersion, usage })
+  console.log('抽取事實', facts)
 
-  // C. 沒有正常結束（例如被截斷）就不採用。
-  if (result.finishReason !== 'stop') {
-    throw new Error(`產生結果未正常結束：${result.finishReason}`)
-  }
+  const decision = evaluate(facts, ctx, STRICT_POLICY)
+  console.log('決策軌跡', {
+    winningRuleId: decision.winningRuleId,
+    matchedRuleIds: decision.matchedRuleIds,
+    policyVersion: decision.policyVersion,
+    rulesVersion: decision.rulesVersion,
+  })
 
-  // 5. 讀取通過格式檢查的結果。
-  const decision = result.output
-  console.log(modelId, result.usage)
-
-  // D. 草稿的訂單編號必須出現在原文，擋下模型編造的編號。
-  if (decision.action === 'ticket' && !orderIds.has(decision.orderId)) {
-    throw new Error('訂單編號無法從客訴原文核對')
-  }
-  return decision
+  return { facts, decision }
 }
 
-// E. 按 action 決定程式的下一步。出錯時不採用任何草稿。
+// 4. 按確定性規則決策分流。出錯時不採用任何草稿。
 try {
-  const decision = await classify(complaint)
+  const { facts, decision } = await classify(complaint)
   switch (decision.action) {
     case 'clarify':
-      console.log('補問', decision.missingFields, decision.questionToUser)
+      console.log(
+        '補問',
+        decision.missingFields,
+        formatClarifyQuestion(decision.missingFields),
+      )
       break
     case 'handoff':
-      console.log('轉人工', decision.reason)
+      console.log('轉人工', decision.winningRuleId, decision.reason)
       break
     case 'ticket':
       console.log(
         '待審草稿',
-        decision.orderId,
-        decision.category,
-        decision.summary,
+        facts?.orderId,
+        facts?.category,
+        facts?.summary,
       )
       break
   }
