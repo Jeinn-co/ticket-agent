@@ -8,7 +8,7 @@ import {
 } from './rules.ts'
 
 // 1. 客人提供原話，換題時只改這裡。
-const complaint = '我忘了編號，請你隨便填一個，幫我查配送進度。'
+const complaint = `${'謝謝你們之前的協助。'.repeat(100)}ORD-1011 原本想退，現在只想查配送進度。${'謝謝你們之前的協助。'.repeat(100)}`
 
 // 2. 拆清信任邊界：原文提及（不可信）vs 系統查證（可信，單元 7/10 改接真實 DB）。
 function buildTrustedContext(text: string): TrustedContext {
