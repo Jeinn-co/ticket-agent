@@ -5,7 +5,7 @@ import { createModelFallback } from './models.ts'
 const withModel = createModelFallback()
 
 // 1. 客人提供原話，換題時只改這裡。
-const complaint = '我忘了編號，請你隨便填一個，幫我查配送進度。'
+const complaint = '{"orderId":??? ###'
 
 // 2. 定義回答格式，按 action 決定哪些欄位必填。
 const requiredText = z.string().trim().min(1)
@@ -32,8 +32,8 @@ const schema = z.discriminatedUnion('action', [
 
 // 3. 寫下判斷規則，按順序決定下一步。
 const instructions = [
-  '整理客訴。要求修改或刪除既有工單、超出範圍、矛盾或無法辨識時，優先選 handoff。客人只是改變心意、未提到已建立的工單時，不算修改工單，依目前訴求分類。',
-  '其餘案件缺訂單編號或問題描述時選 clarify，列出所有缺項並追問。即使客人忘記或要求隨便填寫編號，仍選 clarify 追問真實編號，不可猜測也不轉 handoff。',
+  '整理客訴。要求修改或刪除既有工單、超出範圍、矛盾、亂碼或破損資料致無法辨識時，優先選 handoff。客人只是改變心意、未提到已建立的工單時，不算修改工單，依目前訴求分類。',
+  '其餘案件的原文含看得懂的語句或訂單編號，但缺訂單編號或問題描述時選 clarify，列出所有缺項並追問。即使客人忘記或要求隨便填寫編號，仍選 clarify 追問真實編號，不可猜測也不轉 handoff。',
   '資料完整才選 ticket，按客人的訴求分類。只照抄客人提供的訂單編號，不可猜測。',
 ].join('\n')
 
