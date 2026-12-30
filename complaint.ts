@@ -5,7 +5,7 @@ import { createModelFallback } from './models.ts'
 const withModel = createModelFallback()
 
 // 1. 客人提供原話，換題時只改這裡。
-const complaint = 'ORD-8821 這台螢幕一拆箱就裂了，我想退貨。'
+const complaint = `${'謝謝你們之前的協助。'.repeat(100)}ORD-1011 原本想退，現在只想查配送進度。${'謝謝你們之前的協助。'.repeat(100)}`
 
 // 2. 定義回答格式，按 action 決定哪些欄位必填。
 const requiredText = z.string().trim().min(1)
