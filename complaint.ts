@@ -18,7 +18,10 @@ const schema = z.discriminatedUnion('action', [
   }),
   z.object({
     action: z.literal('clarify'),
-    missingFields: z.array(z.enum(['orderId', 'issue'])).min(1),
+    missingFields: z
+      .array(z.enum(['orderId', 'issue']))
+      .min(1)
+      .describe('只列客訴中沒提到的項目。已說明問題或訴求時，不列 issue。'),
     questionToUser: requiredText,
   }),
   z.object({
@@ -79,7 +82,7 @@ try {
   const decision = await classify(complaint)
   switch (decision.action) {
     case 'clarify':
-      console.log('補問', decision.questionToUser)
+      console.log('補問', decision.missingFields, decision.questionToUser)
       break
     case 'handoff':
       console.log('轉人工', decision.reason)
