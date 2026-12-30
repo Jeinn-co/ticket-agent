@@ -5,7 +5,7 @@ import { createModelFallback } from './models.ts'
 const withModel = createModelFallback()
 
 // 1. 客人提供原話，換題時只改這裡。
-const complaint = '鞋子太小，我要退貨。'
+const complaint = '我的訂單是 ORD-1006。'
 
 // 2. 定義回答格式，按 action 決定哪些欄位必填。
 const requiredText = z.string().trim().min(1)
