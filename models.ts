@@ -12,7 +12,8 @@ import { z } from 'zod'
 import { MODEL_CONFIG } from './models.config.ts'
 
 const DAILY_DELAY_THRESHOLD_SECONDS = 120
-const MAX_RETRIES_503 = 2
+const MAX_RETRIES_TRANSIENT = 2
+const MAX_JITTER_SECONDS = 1
 
 const violationSchema = z.object({
   quotaId: z.string().optional(),
@@ -50,6 +51,25 @@ function unwrapApiError(err: unknown): APICallError | undefined {
     current = current.lastError
   }
   return APICallError.isInstance(current) ? current : undefined
+}
+
+function isTimeoutError(err: unknown): boolean {
+  let current: unknown = err
+  while (RetryError.isInstance(current)) {
+    current = current.lastError
+  }
+  return (
+    typeof current === 'object' &&
+    current !== null &&
+    'name' in current &&
+    current.name === 'TimeoutError'
+  )
+}
+
+function withJitterSeconds(baseSeconds: number): number {
+  return (
+    Math.round((baseSeconds + Math.random() * MAX_JITTER_SECONDS) * 10) / 10
+  )
 }
 
 function parseRetryDelaySeconds(raw: string): number | undefined {
@@ -149,19 +169,30 @@ export function createModelFallback() {
           result: await request(model),
         }
       } catch (err) {
-        const apiErr = unwrapApiError(err)
-        if (!apiErr) throw err
+        if (signal?.aborted) throw err
 
-        const quota = parseQuotaInfo(apiErr.responseBody)
-        const isDailyQuota = apiErr.statusCode === 429 && quota.kind === 'daily'
-        const reason = describeReason(apiErr, quota.kind)
+        const apiErr = unwrapApiError(err)
+        const isTimeout = !apiErr && isTimeoutError(err)
+        if (!apiErr && !isTimeout) throw err
+
+        const quota = apiErr
+          ? parseQuotaInfo(apiErr.responseBody)
+          : { kind: 'unknown' as const, retryDelaySeconds: undefined }
+        const isDailyQuota =
+          apiErr?.statusCode === 429 && quota.kind === 'daily'
+        const reason = apiErr
+          ? describeReason(apiErr, quota.kind)
+          : '逾時（TimeoutError）'
+        const isRetryable = isTimeout || Boolean(apiErr?.isRetryable)
         const retryLimit =
-          apiErr.statusCode === 503
-            ? Math.min(MODEL_CONFIG.maxRetries, MAX_RETRIES_503)
+          isTimeout || apiErr?.statusCode === 503
+            ? Math.min(MODEL_CONFIG.maxRetries, MAX_RETRIES_TRANSIENT)
             : MODEL_CONFIG.maxRetries
 
-        if (!isDailyQuota && apiErr.isRetryable && retries < retryLimit) {
-          const delaySeconds = quota.retryDelaySeconds ?? 2 * 2 ** retries
+        if (!isDailyQuota && isRetryable && retries < retryLimit) {
+          const delaySeconds = withJitterSeconds(
+            quota.retryDelaySeconds ?? 2 * 2 ** retries,
+          )
           retries += 1
           console.warn(
             `${modelId} 遇到 ${reason}，等待 ${delaySeconds} 秒後重試（${retries}/${retryLimit}）`,
@@ -171,8 +202,9 @@ export function createModelFallback() {
         }
 
         const canFallback =
+          isTimeout ||
           isDailyQuota ||
-          (apiErr.statusCode !== undefined &&
+          (apiErr?.statusCode !== undefined &&
             statusCodes.includes(apiErr.statusCode))
 
         if (!canFallback || index === models.length - 1) {
