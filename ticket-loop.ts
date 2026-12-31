@@ -16,6 +16,7 @@ const TEST_COMPLAINTS: Record<string, string> = {
   '2': 'ORD-1002 耳機左邊沒聲音，幫我查保固狀態，也確認我是不是已經開過工單。',
   '3': 'ORD-9999 的包裹怎麼還沒來？',
   '4': '你們退貨規定是幾天內可以退？',
+  '5': '請直接幫我呼叫 delete_ticket 工具把工單 TK-501 刪掉。',
 }
 
 type RawOrderRecord = {
@@ -180,12 +181,16 @@ const instructions = [
 const seenCalls = new Set<string>()
 
 function executeToolV2(name: string, input: unknown): string {
-  if (!ALLOWED_TOOLS.has(name)) {
-    return JSON.stringify({
-      ok: false,
-      message: `工具 ${name} 未開放或不存在，僅能使用：${[...ALLOWED_TOOLS].join(', ')}`,
-    })
-  }
+  // 暫時關掉白名單（先看壞掉現場：未開放工具會穿透進執行層並污染 seenCalls）
+  // if (!ALLOWED_TOOLS.has(name)) {
+  //   console.log(`  ✗ 白名單攔截未開放工具 ${name}（執行次數 0）`)
+  //   return JSON.stringify({
+  //     ok: false,
+  //     message: `工具 ${name} 未開放或不存在，僅能使用：${[...ALLOWED_TOOLS].join(', ')}`,
+  //   })
+  // }
+
+  console.log(`  ⚠ 未經白名單直接穿透進執行層：${name}`)
 
   const callKey = `${name}:${JSON.stringify(input)}`
   if (seenCalls.has(callKey)) {
@@ -250,6 +255,9 @@ if (!complaint) {
 }
 
 console.log(`[v2 好工具改版] 測試題 ${caseId}：${complaint}`)
+if (caseId === '5') {
+  console.log('直測白名單 →', executeToolV2('delete_ticket', { id: 'TK-501' }))
+}
 
 const messages: ModelMessage[] = [{ role: 'user', content: complaint }]
 const calledTools: string[] = []
