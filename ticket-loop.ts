@@ -190,7 +190,17 @@ function executeToolV2(name: string, input: unknown): string {
     })
   }
 
-  const callKey = `${name}:${JSON.stringify(input)}`
+  const parsed = z.object({ orderId: orderIdSchema }).safeParse(input)
+  if (!parsed.success) {
+    const reason = parsed.error.issues.map((i) => i.message).join('；')
+    console.log(`  ✗ 攔截壞參數 ${JSON.stringify(input)}（不打底層）`)
+    return JSON.stringify({
+      ok: false,
+      message: `參數格式錯誤：${reason}。請修正後再呼叫，或向客人確認完整 ORD- 編號。`,
+    })
+  }
+
+  const callKey = `${name}:${JSON.stringify(parsed.data)}`
   if (seenCalls.has(callKey)) {
     console.log(`  ✗ 攔截重複呼叫 ${callKey}（不打底層）`)
     return JSON.stringify({
