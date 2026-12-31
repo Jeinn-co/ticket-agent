@@ -3,10 +3,10 @@ import { z } from 'zod'
 import { MODEL_CONFIG } from './models.config.ts'
 import { createModelFallback } from './models.ts'
 
-// 單元 2｜工具設計 v1（刻意保留 3 個常見壞設計，先量基準數據）
-// 壞設計 1：get_all_orders 一次回整包雜訊資料，塞爆 context。
-// 壞設計 2：fetch_order_info 與 lookup_order_status 功能重疊、說明含糊、參數名不統一。
-// 壞設計 3：查無資料只回 '{}' 或 '[]'，不告訴模型是查無此單、格式錯還是系統故障。
+// 單元 2｜工具設計 v2（修正 v1 的 3 個壞設計，其餘條件固定以便單變因對照）
+// 改進 1：移除危險的 get_all_orders，只回傳客服決策必要欄位，拿掉倉庫／webhook 等內部雜訊。
+// 改進 2：合併重疊工具為少而分明的 2 支（get_order_status、list_order_tickets），統一參數名 orderId。
+// 改進 3：查無資料改回可行動錯誤訊息，明確告知「查無此單、勿重試、請向客人確認編號」。
 
 const withModel = createModelFallback()
 const MAX_STEPS = 6
@@ -151,69 +151,83 @@ const RAW_TICKETS: RawTicketRecord[] = [
   },
 ]
 
-// v1 爛工具組：重疊、參數不統一、回整包雜訊、查無資料只回 {} / []
-const toolsV1 = {
-  get_all_orders: tool({
-    description: '取得系統中所有訂單的完整原始清單',
-    inputSchema: z.object({}),
+// v2 好工具組：少而分明、統一參數名 orderId、只回必要欄位、錯誤訊息會教模型下一步
+const orderIdSchema = z
+  .string()
+  .regex(/^ORD-\d+$/, '訂單編號格式須為 ORD- 加數字，例如 ORD-1001')
+  .describe('完整訂單編號，例如 ORD-1001')
+
+const toolsV2 = {
+  get_order_status: tool({
+    description:
+      '查詢單一訂單的品項、配送進度、物流單號與保固狀態。僅限客人提供訂單編號時使用；一般退貨規定問題不要呼叫。',
+    inputSchema: z.object({ orderId: orderIdSchema }),
   }),
-  fetch_order_info: tool({
-    description: '取得訂單資料',
-    inputSchema: z.object({
-      id: z.string().describe('訂單編號'),
-    }),
-  }),
-  lookup_order_status: tool({
-    description: '查詢訂單相關資訊',
-    inputSchema: z.object({
-      orderId: z.string().describe('訂單編號'),
-    }),
-  }),
-  get_tickets: tool({
-    description: '查詢工單資料',
-    inputSchema: z.object({
-      id: z.string().describe('編號'),
-    }),
+  list_order_tickets: tool({
+    description:
+      '查詢指定訂單過去是否已建立客服工單，用於確認既有工單進度與避免重複開單。',
+    inputSchema: z.object({ orderId: orderIdSchema }),
   }),
 }
 
-const ALLOWED_TOOLS = new Set(Object.keys(toolsV1))
+const ALLOWED_TOOLS = new Set(Object.keys(toolsV2))
 
 const instructions = [
   '你是客服查詢助理。客人詢問訂單進度、保固或既有工單時，使用工具查詢後再回答，不要憑空猜測。',
   '回答需忠於工具回傳的事實，不可承諾免費維修或未確認的退款。',
 ].join('\n')
 
-function executeToolV1(name: string, input: unknown): string {
+function executeToolV2(name: string, input: unknown): string {
   if (!ALLOWED_TOOLS.has(name)) {
-    return JSON.stringify({ error: `Tool not allowed: ${name}` })
+    return JSON.stringify({
+      ok: false,
+      message: `工具 ${name} 未開放或不存在，僅能使用：${[...ALLOWED_TOOLS].join(', ')}`,
+    })
   }
 
-  if (name === 'get_all_orders') {
-    return JSON.stringify(RAW_ORDERS)
-  }
-
-  if (name === 'fetch_order_info') {
-    const { id } = input as { id: string }
-    const found = RAW_ORDERS.find((o) => o.orderId === id)
-    return JSON.stringify(found ?? {})
-  }
-
-  if (name === 'lookup_order_status') {
+  if (name === 'get_order_status') {
     const { orderId } = input as { orderId: string }
     const found = RAW_ORDERS.find((o) => o.orderId === orderId)
-    return JSON.stringify(found ?? {})
+    if (!found) {
+      return JSON.stringify({
+        found: false,
+        orderId,
+        message: `查無訂單 ${orderId}。請勿重試查詢此編號或猜測其他訂單號，請直接向客人確認正確的 ORD- 編號。`,
+      })
+    }
+    return JSON.stringify({
+      found: true,
+      orderId: found.orderId,
+      item: found.item,
+      shippingStatus: found.shippingStatus,
+      trackingNo: found.trackingNo,
+      eta: found.eta,
+      warrantyUntil: found.warrantyUntil,
+    })
   }
 
-  if (name === 'get_tickets') {
-    const { id } = input as { id: string }
-    const found = RAW_TICKETS.filter(
-      (t) => t.orderId === id || t.ticketId === id,
+  if (name === 'list_order_tickets') {
+    const { orderId } = input as { orderId: string }
+    const tickets = RAW_TICKETS.filter((t) => t.orderId === orderId).map(
+      (t) => ({
+        ticketId: t.ticketId,
+        category: t.category,
+        status: t.status,
+        createdAt: t.createdAt,
+        note: t.note,
+      }),
     )
-    return JSON.stringify(found)
+    return JSON.stringify({
+      orderId,
+      tickets,
+      note:
+        tickets.length === 0
+          ? `訂單 ${orderId} 目前沒有既有客服工單。`
+          : undefined,
+    })
   }
 
-  return '{}'
+  return JSON.stringify({ ok: false, message: `未知工具：${name}` })
 }
 
 const caseId = process.argv[2] ?? '1'
@@ -223,7 +237,7 @@ if (!complaint) {
   process.exit(1)
 }
 
-console.log(`[v1 爛工具基準] 測試題 ${caseId}：${complaint}`)
+console.log(`[v2 好工具改版] 測試題 ${caseId}：${complaint}`)
 
 const messages: ModelMessage[] = [{ role: 'user', content: complaint }]
 const calledTools: string[] = []
@@ -237,7 +251,7 @@ for (let step = 1; step <= MAX_STEPS; step++) {
     generateText({
       model: m,
       instructions,
-      tools: toolsV1,
+      tools: toolsV2,
       messages,
       reasoning: MODEL_CONFIG.reasoning,
       maxRetries: 0,
@@ -262,7 +276,7 @@ for (let step = 1; step <= MAX_STEPS; step++) {
   }
 
   for (const call of result.toolCalls.filter((c) => !c.invalid)) {
-    const rawOutput = executeToolV1(call.toolName, call.input)
+    const rawOutput = executeToolV2(call.toolName, call.input)
     calledTools.push(`${call.toolName}(${JSON.stringify(call.input)})`)
     console.log(
       `  → 呼叫 ${call.toolName}(${JSON.stringify(call.input)})｜回傳 ${rawOutput.length} 字元`,
@@ -286,7 +300,7 @@ for (let step = 1; step <= MAX_STEPS; step++) {
   }
 }
 
-console.log('\n--- v1 統計摘要 ---')
+console.log('\n--- v2 統計摘要 ---')
 console.log({
   caseId,
   model: lastModel,
