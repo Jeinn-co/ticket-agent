@@ -177,6 +177,8 @@ const instructions = [
   '回答需忠於工具回傳的事實，不可承諾免費維修或未確認的退款。',
 ].join('\n')
 
+const seenCalls = new Set<string>()
+
 function executeToolV2(name: string, input: unknown): string {
   if (!ALLOWED_TOOLS.has(name)) {
     return JSON.stringify({
@@ -184,6 +186,16 @@ function executeToolV2(name: string, input: unknown): string {
       message: `工具 ${name} 未開放或不存在，僅能使用：${[...ALLOWED_TOOLS].join(', ')}`,
     })
   }
+
+  const callKey = `${name}:${JSON.stringify(input)}`
+  if (seenCalls.has(callKey)) {
+    console.log(`  ✗ 攔截重複呼叫 ${callKey}（不打底層）`)
+    return JSON.stringify({
+      ok: false,
+      message: '已使用相同參數查詢過且無新資料，請停止重試並回覆客人。',
+    })
+  }
+  seenCalls.add(callKey)
 
   if (name === 'get_order_status') {
     const { orderId } = input as { orderId: string }
