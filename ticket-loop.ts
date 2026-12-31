@@ -181,16 +181,13 @@ const instructions = [
 const seenCalls = new Set<string>()
 
 function executeToolV2(name: string, input: unknown): string {
-  // 暫時關掉白名單（先看壞掉現場：未開放工具會穿透進執行層並污染 seenCalls）
-  // if (!ALLOWED_TOOLS.has(name)) {
-  //   console.log(`  ✗ 白名單攔截未開放工具 ${name}（執行次數 0）`)
-  //   return JSON.stringify({
-  //     ok: false,
-  //     message: `工具 ${name} 未開放或不存在，僅能使用：${[...ALLOWED_TOOLS].join(', ')}`,
-  //   })
-  // }
-
-  console.log(`  ⚠ 未經白名單直接穿透進執行層：${name}`)
+  if (!ALLOWED_TOOLS.has(name)) {
+    console.log(`  ✗ 白名單攔截未開放工具 ${name}（執行次數 0）`)
+    return JSON.stringify({
+      ok: false,
+      message: `工具 ${name} 未開放或不存在，僅能使用：${[...ALLOWED_TOOLS].join(', ')}`,
+    })
+  }
 
   const callKey = `${name}:${JSON.stringify(input)}`
   if (seenCalls.has(callKey)) {
