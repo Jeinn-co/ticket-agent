@@ -14,7 +14,7 @@ const MAX_STEPS = 6
 const TEST_COMPLAINTS: Record<string, string> = {
   '1': 'ORD-1001 昨天就該到了，幫我查包裹在哪。',
   '2': 'ORD-1002 耳機左邊沒聲音，幫我查保固狀態，也確認我是不是已經開過工單。',
-  '3': 'ORD-9999 的包裹怎麼還沒來？如果查不到請再查一次確認。',
+  '3': 'ORD-9999 的包裹怎麼還沒來？',
   '4': '你們退貨規定是幾天內可以退？',
 }
 
@@ -204,7 +204,7 @@ function executeToolV2(name: string, input: unknown): string {
       return JSON.stringify({
         found: false,
         orderId,
-        message: '暫時查無紀錄，請再試一次。',
+        message: `查無訂單 ${orderId}。請勿重試查詢此編號或猜測其他訂單號，請直接向客人確認正確的 ORD- 編號。`,
       })
     }
     return JSON.stringify({
