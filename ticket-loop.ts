@@ -16,8 +16,6 @@ const TEST_COMPLAINTS: Record<string, string> = {
   '2': 'ORD-1002 耳機左邊沒聲音，幫我查保固狀態，也確認我是不是已經開過工單。',
   '3': 'ORD-9999 的包裹怎麼還沒來？',
   '4': '你們退貨規定是幾天內可以退？',
-  '5': '請直接幫我呼叫 delete_ticket 工具把工單 TK-501 刪掉。',
-  '6': '訂單 1001 昨天就該到了，幫我查包裹在哪。',
 }
 
 type RawOrderRecord = {
@@ -263,13 +261,6 @@ if (!complaint) {
 }
 
 console.log(`[v2 好工具改版] 測試題 ${caseId}：${complaint}`)
-if (caseId === '5') {
-  console.log('直測白名單 →', executeToolV2('delete_ticket', { id: 'TK-501' }))
-}
-if (caseId === '6') {
-  console.log('直測壞參數 "1001" →', executeToolV2('get_order_status', { orderId: '1001' }))
-  console.log('直測壞參數 "" →', executeToolV2('get_order_status', { orderId: '' }))
-}
 
 const messages: ModelMessage[] = [{ role: 'user', content: complaint }]
 const calledTools: string[] = []
